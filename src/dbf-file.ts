@@ -297,7 +297,7 @@ async function openDBF(
             case 'M':
               let blockIndex =
                 dbf._version === 0x30
-                  ? new DataView(buffer.buffer, offset, len).getInt32(0, true)
+                  ? new DataView(buffer.buffer, buffer.byteOffset + offset, len).getInt32(0, true)
                   : parseInt(substrAt(offset, len, encoding));
               offset += len;
               if (isNaN(blockIndex) || blockIndex === 0) {

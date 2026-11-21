@@ -475,4 +475,20 @@ describe("Reading a DBF file", () => {
         });
     });
   });
+
+  it("reads Visual FoxPro 0x30 memos across separate record batches", async () => {
+    const fixture = path.join(__dirname, "fixtures", "vfp9_30_memo");
+    const dbf = await DBFFile.open(
+      toArrayBuffer(await fs.readFile(fixture + ".dbf")),
+      toArrayBuffer(await fs.readFile(fixture + ".fpt")),
+    );
+
+    const firstBatch = await dbf.readRecords(1);
+    const lastBatch = await dbf.readRecords(1);
+
+    expect(firstBatch.map((record) => record.MEMO)).toEqual([
+      "Memo of record 1. Which needs to be very long to be bigger than 64 bytes and take 2 memo blocks",
+    ]);
+    expect(lastBatch.map((record) => record.MEMO)).toEqual(["Memo of record 3"]);
+  });
 });
