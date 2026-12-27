@@ -6,8 +6,9 @@
   "main": "dist/index.js",
   "typings": "dist/index.d.ts",
   "scripts": {
-    "build": "tsc -p src && ncp test/fixtures dist/test/fixtures",
-    "build:watch": "tsc -w -p src & (ncp test/fixtures dist/test/fixtures && tsc -w -p test)",
+    "build": "tsc -p src && npm run copy:fixtures",
+    "build:watch": "tsc -w -p src & (npm run copy:fixtures && tsc -w -p test)",
+    "copy:fixtures": "node -e \"require('node:fs').cpSync('test/fixtures', 'dist/test/fixtures', { recursive: true })\"",
     "test": "jest"
   },
   "repository": {
@@ -36,7 +37,6 @@
     "@types/node": "^12.x",
     "@types/rimraf": "^2.0.2",
     "jest": "^29.7.0",
-    "ncp": "^2.0.0",
     "rimraf": "^2.6.3",
     "ts-jest": "^29.1.2",
     "typescript": "^5.9.3"
