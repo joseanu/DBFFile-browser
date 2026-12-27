@@ -162,283 +162,278 @@ async function openDBF(
 }
 
 // Private implementation of DBFFile#readRecords
-	async function readRecordsFromDBF(dbf: DBFFile, maxCount: number) {
-	  try {
-	    let recordCountPerBuffer = Math.min(maxCount, 1000);
-	    let recordLength = dbf._recordLength;
-	    // Do not pre-allocate a view that reads past the end of the file.
-	    // (Common when maxCount > remaining records, e.g. recordCount=1 and maxCount=3.)
-	    const availableBytes = Math.max(0, dbf.data.byteLength - dbf._headerLength);
-	    const remainingRecords = Math.max(0, dbf.recordCount - dbf._recordsRead);
-	    const initialRecordCount =
-	      recordLength > 0
-	        ? Math.min(
-	            recordCountPerBuffer,
-	            remainingRecords,
-	            Math.floor(availableBytes / recordLength),
-	          )
-	        : 0;
+async function readRecordsFromDBF(dbf: DBFFile, maxCount: number) {
+  let recordCountPerBuffer = Math.min(maxCount, 1000);
+  let recordLength = dbf._recordLength;
+  // Do not pre-allocate a view that reads past the end of the file.
+  // (Common when maxCount > remaining records, e.g. recordCount=1 and maxCount=3.)
+  const availableBytes = Math.max(0, dbf.data.byteLength - dbf._headerLength);
+  const remainingRecords = Math.max(0, dbf.recordCount - dbf._recordsRead);
+  const initialRecordCount =
+    recordLength > 0
+      ? Math.min(
+          recordCountPerBuffer,
+          remainingRecords,
+          Math.floor(availableBytes / recordLength),
+        )
+      : 0;
 
-	    let buffer = new Uint8Array(
-	      dbf.data,
-	      dbf._headerLength,
-	      recordLength > 0 ? recordLength * initialRecordCount : 0,
-	    );
+  let buffer = new Uint8Array(
+    dbf.data,
+    dbf._headerLength,
+    recordLength > 0 ? recordLength * initialRecordCount : 0,
+  );
 
-    let memoBlockSize = 0;
-    let memoView: Uint8Array | undefined;
-    if (dbf._memoData) {
-      if (dbf._version === 0x30 || dbf._version === 0xf5) {
-        memoBlockSize =
-          new DataView(dbf._memoData.slice(6, 8)).getUint16(0) || 512;
-      } else {
-        memoBlockSize =
-          (dbf._version === 0x8b
-            ? new DataView(dbf._memoData.slice(4, 8)).getInt32(0)
-            : 0) || 512;
-      }
-      memoView = new Uint8Array(dbf._memoData);
+  let memoBlockSize = 0;
+  let memoView: Uint8Array | undefined;
+  if (dbf._memoData) {
+    if (dbf._version === 0x30 || dbf._version === 0xf5) {
+      memoBlockSize =
+        new DataView(dbf._memoData.slice(6, 8)).getUint16(0) || 512;
+    } else {
+      memoBlockSize =
+        (dbf._version === 0x8b
+          ? new DataView(dbf._memoData.slice(4, 8)).getInt32(0)
+          : 0) || 512;
     }
-
-    let substrAt = (start: number, len: number, enc: string) => {
-      const decoder = new TextDecoder(enc);
-      return decoder.decode(new Uint8Array(buffer.slice(start, start + len)));
-    };
-
-    let records: Array<Record<string, unknown> & { [DELETED]?: true }> = [];
-    while (dbf._recordsRead < dbf.recordCount && records.length < maxCount) {
-      let recordCountToRead = Math.min(
-        dbf.recordCount - dbf._recordsRead,
-        maxCount - records.length,
-        recordCountPerBuffer,
-      );
-
-      if (recordCountToRead === 0) break;
-
-      buffer = new Uint8Array(
-        dbf.data,
-        dbf._headerLength + dbf._recordsRead * recordLength,
-        recordLength * recordCountToRead,
-      );
-      dbf._recordsRead += recordCountToRead;
-
-      for (let i = 0, offset = 0; i < recordCountToRead; ++i) {
-        let record: Record<string, unknown> & { [DELETED]?: true } = {};
-        let isDeleted = buffer[offset++] === 0x2a;
-        if (isDeleted && !dbf._includeDeletedRecords) {
-          offset += recordLength - 1;
-          continue;
-        }
-
-        for (let j = 0; j < dbf.fields.length; ++j) {
-          let field = dbf.fields[j];
-          let len = field.size;
-          let value: any = null;
-          let encoding = getEncoding(dbf._encoding, field);
-
-          switch (field.type) {
-            case 'C':
-              while (len > 0 && buffer[offset + len - 1] === 0x20) --len;
-              value = substrAt(offset, len, encoding);
-              offset += field.size;
-              break;
-            case 'N':
-            case 'F':
-              while (len > 0 && buffer[offset] === 0x20) ++offset, --len;
-              value =
-                len > 0 ? parseFloat(substrAt(offset, len, encoding)) || 0 : 0;
-              offset += len;
-              break;
-            case 'L':
-              let c = String.fromCharCode(buffer[offset++]);
-              value =
-                'TtYy'.indexOf(c) >= 0
-                  ? true
-                  : 'FfNn'.indexOf(c) >= 0
-                    ? false
-                    : null;
-              break;
-            case 'T':
-              if (buffer[offset] === 0x20) {
-                value = null;
-              } else {
-                const julianDay = new DataView(buffer.buffer, offset, 4).getInt32(
-                  0,
-                  true,
-                );
-                const msSinceMidnight =
-                  new DataView(buffer.buffer, offset + 4, 4).getInt32(0, true) +
-                  1;
-                value = parseVfpDateTime({ julianDay, msSinceMidnight });
-              }
-              offset += 8;
-              break;
-            case 'D':
-              value =
-                buffer[offset] === 0x20
-                  ? null
-                  : parse8CharDate(substrAt(offset, 8, encoding));
-              offset += 8;
-              break;
-            case 'B':
-              value = new DataView(buffer.buffer, offset, field.size).getFloat64(
-                0,
-                true,
-              );
-              offset += field.size;
-              break;
-            case 'I':
-              value = new DataView(buffer.buffer, offset, field.size).getInt32(
-                0,
-                true,
-              );
-              offset += field.size;
-              break;
-            case 'M':
-              let blockIndex =
-                dbf._version === 0x30
-                  ? new DataView(buffer.buffer, buffer.byteOffset + offset, len).getInt32(0, true)
-                  : parseInt(substrAt(offset, len, encoding));
-              offset += len;
-              if (isNaN(blockIndex) || blockIndex === 0) {
-                value = null;
-                break;
-              }
-
-              if (!memoView) continue;
-
-              value = '';
-              ;
-              let mergedBuffer = new Uint8Array(0);
-              // Un memo VFP no siempre es texto: el tipo 1 lo es, el 0 (picture)
-              // y el 2 (object) son binarios y se usan para guardar structs y
-              // arreglos numéricos. Decodificarlos como texto los destruye, así
-              // que se devuelven como bytes y quien los pidió los interpreta.
-              let memoIsBinary = dbf._binaryMemoFields.has(field.name);
-
-              while (true) {
-                if (blockIndex * memoBlockSize >= memoView!.byteLength) {
-                  if (dbf._readMode === 'loose') {
-                    value = '';
-                    break;
-                  }
-                  throw new Error(`Error reading memo file (read past end).`);
-                }
-                let memoBuffer = memoView.subarray(
-                  blockIndex * memoBlockSize,
-                  (blockIndex + 1) * memoBlockSize,
-                );
-
-                if (dbf._version === 0x83) {
-                  let eos = memoBuffer.indexOf(0x1a);
-                  mergedBuffer = new Uint8Array([
-                    ...mergedBuffer,
-                    ...memoBuffer.subarray(0, eos === -1 ? memoBlockSize : eos),
-                  ]);
-                  if (eos !== -1) {
-                    const decoder = new TextDecoder(encoding);
-                    value = decoder.decode(mergedBuffer);
-                    break;
-                  }
-                } else if (dbf._version === 0x8b) {
-                  let isFirstBlockOfMemo =
-                    new DataView(memoBuffer.buffer, 0, 4).getInt32(0, false) ===
-                    0x0008ffff;
-                  if (isFirstBlockOfMemo)
-                    len =
-                      new DataView(memoBuffer.buffer, 4, 4).getUint32(0, true) -
-                      8;
-
-                  let skip = isFirstBlockOfMemo ? 8 : 0;
-                  let take = Math.min(len, memoBlockSize - skip);
-                  mergedBuffer = new Uint8Array([
-                    ...mergedBuffer,
-                    ...memoBuffer.subarray(skip, skip + take),
-                  ]);
-                  len -= take;
-                  if (len === 0) {
-                    const decoder = new TextDecoder(encoding);
-                    value = decoder.decode(mergedBuffer);
-                    break;
-                  }
-                } else if (dbf._version === 0x30 || dbf._version === 0xf5) {
-                  let skip = 0;
-                  if (!mergedBuffer.length) {
-                    const memoType = new DataView(
-                      memoBuffer.buffer,
-                      memoBuffer.byteOffset,
-                      4,
-                    ).getInt32(0, false);
-                    memoIsBinary = memoIsBinary || memoType !== 1;
-                    len = new DataView(
-                      memoBuffer.buffer,
-                      memoBuffer.byteOffset + 4,
-                      4,
-                    ).getInt32(0, false);
-                    skip = 8;
-                  }
-
-                  let take = Math.min(len, memoBlockSize - skip);
-                  mergedBuffer = new Uint8Array([
-                    ...mergedBuffer,
-                    ...memoBuffer.subarray(skip, skip + take),
-                  ]);
-                  len -= take;
-                  if (len === 0) {
-                    if (memoIsBinary) {
-                      value = mergedBuffer;
-                    } else {
-                      const decoder = new TextDecoder(encoding);
-                      value = decoder.decode(mergedBuffer);
-                    }
-                    break;
-                  }
-                } else {
-                  throw new Error(
-                    `Reading version ${dbf._version} memo fields is not supported.`,
-                  );
-                }
-                ++blockIndex;
-                if (blockIndex * memoBlockSize > dbf._memoData!.byteLength) {
-                  if (dbf._readMode === 'loose') {
-                    value = '';
-                    break;
-                  }
-                  throw new Error(`Error reading memo file (read past end).`);
-                }
-              }
-              break;
-            default:
-              if (dbf._readMode === 'strict')
-                throw new Error(`Type '${field.type}' is not supported`);
-
-              if (dbf._readMode === 'loose') {
-                offset += field.size;
-                continue;
-              }
-          }
-          record[field.name] = value;
-        }
-
-        if (isDeleted) record[DELETED] = true;
-
-        records.push(record);
-      }
-    }
-
-    return records;
-  } catch (error) {
-    throw error;
+    memoView = new Uint8Array(dbf._memoData);
   }
+
+  let substrAt = (start: number, len: number, enc: string) => {
+    const decoder = new TextDecoder(enc);
+    return decoder.decode(new Uint8Array(buffer.slice(start, start + len)));
+  };
+
+  let records: Array<Record<string, unknown> & { [DELETED]?: true }> = [];
+  while (dbf._recordsRead < dbf.recordCount && records.length < maxCount) {
+    let recordCountToRead = Math.min(
+      dbf.recordCount - dbf._recordsRead,
+      maxCount - records.length,
+      recordCountPerBuffer,
+    );
+
+    if (recordCountToRead === 0) break;
+
+    buffer = new Uint8Array(
+      dbf.data,
+      dbf._headerLength + dbf._recordsRead * recordLength,
+      recordLength * recordCountToRead,
+    );
+    dbf._recordsRead += recordCountToRead;
+
+    for (let i = 0, offset = 0; i < recordCountToRead; ++i) {
+      let record: Record<string, unknown> & { [DELETED]?: true } = {};
+      let isDeleted = buffer[offset++] === 0x2a;
+      if (isDeleted && !dbf._includeDeletedRecords) {
+        offset += recordLength - 1;
+        continue;
+      }
+
+      for (let j = 0; j < dbf.fields.length; ++j) {
+        let field = dbf.fields[j];
+        let len = field.size;
+        let value: any = null;
+        let encoding = getEncoding(dbf._encoding, field);
+
+        switch (field.type) {
+          case 'C':
+            while (len > 0 && buffer[offset + len - 1] === 0x20) --len;
+            value = substrAt(offset, len, encoding);
+            offset += field.size;
+            break;
+          case 'N':
+          case 'F':
+            while (len > 0 && buffer[offset] === 0x20) ++offset, --len;
+            value =
+              len > 0 ? parseFloat(substrAt(offset, len, encoding)) || 0 : 0;
+            offset += len;
+            break;
+          case 'L':
+            let c = String.fromCharCode(buffer[offset++]);
+            value =
+              'TtYy'.indexOf(c) >= 0
+                ? true
+                : 'FfNn'.indexOf(c) >= 0
+                  ? false
+                  : null;
+            break;
+          case 'T':
+            if (buffer[offset] === 0x20) {
+              value = null;
+            } else {
+              const julianDay = new DataView(buffer.buffer, offset, 4).getInt32(
+                0,
+                true,
+              );
+              const msSinceMidnight =
+                new DataView(buffer.buffer, offset + 4, 4).getInt32(0, true) +
+                1;
+              value = parseVfpDateTime({ julianDay, msSinceMidnight });
+            }
+            offset += 8;
+            break;
+          case 'D':
+            value =
+              buffer[offset] === 0x20
+                ? null
+                : parse8CharDate(substrAt(offset, 8, encoding));
+            offset += 8;
+            break;
+          case 'B':
+            value = new DataView(buffer.buffer, offset, field.size).getFloat64(
+              0,
+              true,
+            );
+            offset += field.size;
+            break;
+          case 'I':
+            value = new DataView(buffer.buffer, offset, field.size).getInt32(
+              0,
+              true,
+            );
+            offset += field.size;
+            break;
+          case 'M':
+            let blockIndex =
+              dbf._version === 0x30
+                ? new DataView(buffer.buffer, buffer.byteOffset + offset, len).getInt32(0, true)
+                : parseInt(substrAt(offset, len, encoding));
+            offset += len;
+            if (isNaN(blockIndex) || blockIndex === 0) {
+              value = null;
+              break;
+            }
+
+            if (!memoView) continue;
+
+            value = '';
+            ;
+            let mergedBuffer = new Uint8Array(0);
+            // Un memo VFP no siempre es texto: el tipo 1 lo es, el 0 (picture)
+            // y el 2 (object) son binarios y se usan para guardar structs y
+            // arreglos numéricos. Decodificarlos como texto los destruye, así
+            // que se devuelven como bytes y quien los pidió los interpreta.
+            let memoIsBinary = dbf._binaryMemoFields.has(field.name);
+
+            while (true) {
+              if (blockIndex * memoBlockSize >= memoView!.byteLength) {
+                if (dbf._readMode === 'loose') {
+                  value = '';
+                  break;
+                }
+                throw new Error(`Error reading memo file (read past end).`);
+              }
+              let memoBuffer = memoView.subarray(
+                blockIndex * memoBlockSize,
+                (blockIndex + 1) * memoBlockSize,
+              );
+
+              if (dbf._version === 0x83) {
+                let eos = memoBuffer.indexOf(0x1a);
+                mergedBuffer = new Uint8Array([
+                  ...mergedBuffer,
+                  ...memoBuffer.subarray(0, eos === -1 ? memoBlockSize : eos),
+                ]);
+                if (eos !== -1) {
+                  const decoder = new TextDecoder(encoding);
+                  value = decoder.decode(mergedBuffer);
+                  break;
+                }
+              } else if (dbf._version === 0x8b) {
+                let isFirstBlockOfMemo =
+                  new DataView(memoBuffer.buffer, 0, 4).getInt32(0, false) ===
+                  0x0008ffff;
+                if (isFirstBlockOfMemo)
+                  len =
+                    new DataView(memoBuffer.buffer, 4, 4).getUint32(0, true) -
+                    8;
+
+                let skip = isFirstBlockOfMemo ? 8 : 0;
+                let take = Math.min(len, memoBlockSize - skip);
+                mergedBuffer = new Uint8Array([
+                  ...mergedBuffer,
+                  ...memoBuffer.subarray(skip, skip + take),
+                ]);
+                len -= take;
+                if (len === 0) {
+                  const decoder = new TextDecoder(encoding);
+                  value = decoder.decode(mergedBuffer);
+                  break;
+                }
+              } else if (dbf._version === 0x30 || dbf._version === 0xf5) {
+                let skip = 0;
+                if (!mergedBuffer.length) {
+                  const memoType = new DataView(
+                    memoBuffer.buffer,
+                    memoBuffer.byteOffset,
+                    4,
+                  ).getInt32(0, false);
+                  memoIsBinary = memoIsBinary || memoType !== 1;
+                  len = new DataView(
+                    memoBuffer.buffer,
+                    memoBuffer.byteOffset + 4,
+                    4,
+                  ).getInt32(0, false);
+                  skip = 8;
+                }
+
+                let take = Math.min(len, memoBlockSize - skip);
+                mergedBuffer = new Uint8Array([
+                  ...mergedBuffer,
+                  ...memoBuffer.subarray(skip, skip + take),
+                ]);
+                len -= take;
+                if (len === 0) {
+                  if (memoIsBinary) {
+                    value = mergedBuffer;
+                  } else {
+                    const decoder = new TextDecoder(encoding);
+                    value = decoder.decode(mergedBuffer);
+                  }
+                  break;
+                }
+              } else {
+                throw new Error(
+                  `Reading version ${dbf._version} memo fields is not supported.`,
+                );
+              }
+              ++blockIndex;
+              if (blockIndex * memoBlockSize > dbf._memoData!.byteLength) {
+                if (dbf._readMode === 'loose') {
+                  value = '';
+                  break;
+                }
+                throw new Error(`Error reading memo file (read past end).`);
+              }
+            }
+            break;
+          default:
+            if (dbf._readMode === 'strict')
+              throw new Error(`Type '${field.type}' is not supported`);
+
+            if (dbf._readMode === 'loose') {
+              offset += field.size;
+              continue;
+            }
+        }
+        record[field.name] = value;
+      }
+
+      if (isDeleted) record[DELETED] = true;
+
+      records.push(record);
+    }
+  }
+
+  return records;
 }
-// Private helper function
+
 function calculateRecordLengthInBytes(fields: FieldDescriptor[]): number {
   let len = 1; // 'Record deleted flag' adds one byte
   for (let i = 0; i < fields.length; ++i) len += fields[i].size;
   return len;
 }
 
-// Private helper function
 function getEncoding(encoding: Encoding, field?: FieldDescriptor) {
   if (typeof encoding === "string") return encoding;
   return encoding[field?.name ?? "default"] || encoding.default;

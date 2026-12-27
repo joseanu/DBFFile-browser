@@ -1,10 +1,6 @@
 let fs = require('fs');
 let path = require('path');
 
-
-
-
-// Create a symlink at `node_modules/penc` pointing to `dist/commonjs`
 try {
     let linkFrom = path.join(__dirname, '../node_modules/dbffile');
     let linkTo = path.join(__dirname, '../dist');
