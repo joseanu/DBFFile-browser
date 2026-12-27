@@ -219,6 +219,7 @@ async function readRecordsFromDBF(dbf: DBFFile, maxCount: number) {
       dbf._headerLength + dbf._recordsRead * recordLength,
       recordLength * recordCountToRead,
     );
+    const batch = new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength);
     dbf._recordsRead += recordCountToRead;
 
     for (let i = 0, offset = 0; i < recordCountToRead; ++i) {
@@ -257,21 +258,18 @@ async function readRecordsFromDBF(dbf: DBFFile, maxCount: number) {
                   ? false
                   : null;
             break;
-          case 'T':
-            if (buffer[offset] === 0x20) {
-              value = null;
-            } else {
-              const julianDay = new DataView(buffer.buffer, offset, 4).getInt32(
-                0,
-                true,
-              );
-              const msSinceMidnight =
-                new DataView(buffer.buffer, offset + 4, 4).getInt32(0, true) +
-                1;
-              value = parseVfpDateTime({ julianDay, msSinceMidnight });
+          case 'T': {
+            const julianDay = batch.getInt32(offset, true);
+            const ms = batch.getInt32(offset + 4, true);
+            // A valid Julian day can also start with the byte 0x20.
+            const blank = julianDay === 0x20202020 && ms === 0x20202020;
+            if (!blank && (julianDay !== 0 || ms !== 0)) {
+              // FoxPro can store a whole second one millisecond short.
+              value = parseVfpDateTime({ julianDay, msSinceMidnight: ms + 1 });
             }
             offset += 8;
             break;
+          }
           case 'D':
             value =
               buffer[offset] === 0x20
@@ -280,23 +278,17 @@ async function readRecordsFromDBF(dbf: DBFFile, maxCount: number) {
             offset += 8;
             break;
           case 'B':
-            value = new DataView(buffer.buffer, offset, field.size).getFloat64(
-              0,
-              true,
-            );
+            value = batch.getFloat64(offset, true);
             offset += field.size;
             break;
           case 'I':
-            value = new DataView(buffer.buffer, offset, field.size).getInt32(
-              0,
-              true,
-            );
+            value = batch.getInt32(offset, true);
             offset += field.size;
             break;
           case 'M':
             let blockIndex =
               dbf._version === 0x30
-                ? new DataView(buffer.buffer, buffer.byteOffset + offset, len).getInt32(0, true)
+                ? batch.getUint32(offset, true)
                 : parseInt(substrAt(offset, len, encoding));
             offset += len;
             if (isNaN(blockIndex) || blockIndex === 0) {
