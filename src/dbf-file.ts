@@ -279,6 +279,14 @@ async function readRecordsFromDBF(dbf: DBFFile, maxCount: number) {
             value = batch.getInt32(offset, true);
             offset += field.size;
             break;
+          case 'Y':
+            if (len !== 8) {
+              offset += len;
+              continue;
+            }
+            value = Number(batch.getBigInt64(offset, true)) / 10_000;
+            offset += len;
+            break;
           case 'M': {
             const blockIndex =
               isFoxPro && len === 4

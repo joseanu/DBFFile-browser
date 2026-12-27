@@ -5,9 +5,9 @@ export interface FieldDescriptor {
 
   /**
    * The single-letter code for the field type.
-   * C=string, N=numeric, F=float, L=logical, D=date, I=integer, M=memo, T=datetime, B=double.
+   * C=string, N=numeric, F=float, L=logical, D=date, I=integer, M=memo, T=datetime, B=double, Y=currency.
    */
-  type: "C" | "N" | "F" | "L" | "D" | "I" | "M" | "T" | "B";
+  type: "C" | "N" | "F" | "L" | "D" | "I" | "M" | "T" | "B" | "Y";
 
   /** The size of the field in bytes. */
   size: number;
@@ -46,17 +46,13 @@ export function validateFieldDescriptor(
     throw new Error("Field size is too large (maximum is 20)");
   if (type === "L" && size !== 1)
     throw new Error("Invalid field size (must be 1)");
-  if (type === "D" && size !== 8)
+  if (["D", "T", "B", "Y"].includes(type) && size !== 8)
     throw new Error("Invalid field size (must be 8)");
   if (type === "M") {
     const sizes = fileVersion === 0xf5 ? [4, 10] : [fileVersion === 0x30 ? 4 : 10];
     if (!sizes.includes(size))
       throw new Error(`Invalid field size (must be ${sizes.join(" or ")})`);
   }
-  if (type === "T" && size !== 8)
-    throw new Error("Invalid field size (must be 8)");
-  if (type === "B" && size !== 8)
-    throw new Error("Invalid field size (must be 8)");
 
   // decimalPlaces
   const maxDecimals = fileVersion === 0x8b ? 18 : 15;
@@ -76,4 +72,5 @@ const FieldTypes: Array<FieldDescriptor["type"]> = [
   "M",
   "T",
   "B",
+  "Y",
 ];

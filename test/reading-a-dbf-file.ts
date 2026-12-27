@@ -171,7 +171,7 @@ describe("Reading a DBF file", () => {
       error: "Invalid file version: 49",
     },
     {
-      description: `DBF with unsupported file version and field types in 'loose' read mode`,
+      description: `DBF with unsupported version and currency ('Y') in 'loose' read mode`,
       filename: "dbase_31.dbf",
       options: { readMode: "loose" },
       recordCount: 77,
@@ -179,12 +179,14 @@ describe("Reading a DBF file", () => {
       firstRecord: {
         PRODUCTID: 1,
         PRODUCTNAM: "Chai",
+        UNITPRICE: 18,
         REORDERLEV: 10,
         DISCONTINU: false,
       },
       lastRecord: {
         PRODUCTID: 77,
         PRODUCTNAM: "Original Frankfurter grüne Soáe",
+        UNITPRICE: 13,
         REORDERLEV: 15,
         DISCONTINU: false,
       },
@@ -269,7 +271,7 @@ describe("Reading a DBF file", () => {
       deletedCount: 0,
     },
     {
-      description: `DBF with currency field type ('Y')`,
+      description: `DBF with numeric prices ('N') and date ranges ('T')`,
       filename: "dbase_currency.dbf",
       recordCount: 2,
       firstRecord: {

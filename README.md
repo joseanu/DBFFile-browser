@@ -102,6 +102,8 @@ Reads a batch of records from the file.
 
 Returns a `Promise<object[]>`.
 
+Currency fields (`Y`) store signed 64-bit integers in ten-thousandths. The reader returns JavaScript numbers, so very large amounts can lose precision.
+
 ### `for await (const record of dbf)`
 
 You can also iterate over the records asynchronously.
