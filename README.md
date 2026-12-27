@@ -115,6 +115,8 @@ for await (const record of dbf) {
 
 ### Options (`OpenOptions`)
 
+- `readMode` defaults to `"strict"`. Reading a nonempty memo reference fails if the memo file is missing or the payload is truncated. In `"loose"` mode, a missing file omits the referenced field and a truncated payload yields an empty string. Empty references return `null` in either mode.
+- `binaryMemoFields` lists memo field names to read as `Uint8Array` even when marked as text. FPT pictures and objects always return raw bytes.
 - `encoding`: Specifies the character encoding. Defaults to `latin1`. Only encodings supported by the browser's native `TextDecoder` API are supported.
 - `includeDeletedRecords`: If `true`, records marked for deletion are included in the results.
 

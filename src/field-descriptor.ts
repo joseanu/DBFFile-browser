@@ -36,7 +36,6 @@ export function validateFieldDescriptor(
     throw new Error(`Type '${type}' is not supported`);
 
   // size
-  const memoSize = fileVersion === 0x30 ? 4 : 10;
   if (typeof size !== "number") throw new Error("Size must be a number");
   if (size < 1) throw new Error("Field size is too small (minimum is 1)");
   if (type === "C" && size > 255)
@@ -49,8 +48,11 @@ export function validateFieldDescriptor(
     throw new Error("Invalid field size (must be 1)");
   if (type === "D" && size !== 8)
     throw new Error("Invalid field size (must be 8)");
-  if (type === "M" && size !== memoSize)
-    throw new Error(`Invalid field size (must be ${memoSize})`);
+  if (type === "M") {
+    const sizes = fileVersion === 0xf5 ? [4, 10] : [fileVersion === 0x30 ? 4 : 10];
+    if (!sizes.includes(size))
+      throw new Error(`Invalid field size (must be ${sizes.join(" or ")})`);
+  }
   if (type === "T" && size !== 8)
     throw new Error("Invalid field size (must be 8)");
   if (type === "B" && size !== 8)
