@@ -3,7 +3,7 @@
   "compilerOptions": {
     "target": "es2018",
     "rootDir": "..",
-    "module": "commonjs",
+    "types": ["node", "jest"],
     "removeComments": false,
     "sourceMap": true,
     "declaration": true,
