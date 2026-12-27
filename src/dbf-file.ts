@@ -1,4 +1,8 @@
-import { FieldDescriptor, validateFieldDescriptor } from "./field-descriptor.js";
+import {
+  FieldDescriptor,
+  fixedFieldSizes,
+  validateFieldDescriptor,
+} from "./field-descriptor.js";
 import { isValidFileVersion } from "./file-version.js";
 import { Encoding, normaliseOpenOptions, OpenOptions } from "./options.js";
 import { createDate, parseVfpDateTime, parse8CharDate } from "./utils.js";
@@ -184,6 +188,14 @@ async function readRecordsFromDBF(dbf: DBFFile, maxCount: number) {
     recordLength > 0 ? recordLength * initialRecordCount : 0,
   );
 
+  // In loose mode a malformed field must not consume bytes from its neighbour.
+  const skipField =
+    dbf._readMode === "loose" &&
+    dbf.fields.map(({ type, size }) => {
+      const width = fixedFieldSizes[type];
+      return width !== undefined && width !== size;
+    });
+
   const isFoxPro = dbf._version === 0x30 || dbf._version === 0xf5;
   const memo = dbf._memoData ? new DataView(dbf._memoData) : undefined;
   let memoBlockSize = 512;
@@ -227,6 +239,10 @@ async function readRecordsFromDBF(dbf: DBFFile, maxCount: number) {
       for (let j = 0; j < dbf.fields.length; ++j) {
         let field = dbf.fields[j];
         let len = field.size;
+        if (skipField && skipField[j]) {
+          offset += len;
+          continue;
+        }
         let value: any = null;
         let encoding = getEncoding(dbf._encoding, field);
 
@@ -280,10 +296,6 @@ async function readRecordsFromDBF(dbf: DBFFile, maxCount: number) {
             offset += field.size;
             break;
           case 'Y':
-            if (len !== 8) {
-              offset += len;
-              continue;
-            }
             value = Number(batch.getBigInt64(offset, true)) / 10_000;
             offset += len;
             break;

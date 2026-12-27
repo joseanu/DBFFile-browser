@@ -16,6 +16,15 @@ export interface FieldDescriptor {
   decimalPlaces?: number;
 }
 
+export const fixedFieldSizes: Partial<Record<FieldDescriptor["type"], number>> = {
+  L: 1,
+  I: 4,
+  D: 8,
+  T: 8,
+  B: 8,
+  Y: 8,
+};
+
 export function validateFieldDescriptor(
   field: FieldDescriptor,
   fileVersion: number,
@@ -44,10 +53,9 @@ export function validateFieldDescriptor(
     throw new Error("Field size is too large (maximum is 20)");
   if (type === "F" && size > 20)
     throw new Error("Field size is too large (maximum is 20)");
-  if (type === "L" && size !== 1)
-    throw new Error("Invalid field size (must be 1)");
-  if (["D", "T", "B", "Y"].includes(type) && size !== 8)
-    throw new Error("Invalid field size (must be 8)");
+  const fixedSize = fixedFieldSizes[type];
+  if (fixedSize !== undefined && size !== fixedSize)
+    throw new Error(`Invalid field size (must be ${fixedSize})`);
   if (type === "M") {
     const sizes = fileVersion === 0xf5 ? [4, 10] : [fileVersion === 0x30 ? 4 : 10];
     if (!sizes.includes(size))

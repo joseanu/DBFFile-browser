@@ -12,4 +12,5 @@ export interface FieldDescriptor {
     /** The number of decimal places. Optional; only used for some field types. */
     decimalPlaces?: number;
 }
+export declare const fixedFieldSizes: Partial<Record<FieldDescriptor["type"], number>>;
 export declare function validateFieldDescriptor(field: FieldDescriptor, fileVersion: number): void;
